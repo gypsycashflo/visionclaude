@@ -1,0 +1,65 @@
+# Builds an UNSIGNED VisionClaude .ipa on GitHub's Mac machines.
+# Download it from the run's "Artifacts" section, then upload to Signulous to sign + install.
+name: Build unsigned IPA
+
+on:
+  workflow_dispatch:        # "Run workflow" button in the Actions tab
+  push:
+    branches: [main]
+    paths:
+      - "ClaudeVision/ios/**"
+      - ".github/workflows/build-ipa.yml"
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: ClaudeVision/ios
+
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v4
+
+      - name: Use the newest stable Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate the Xcode project (adds the build scheme)
+        run: xcodegen generate
+
+      - name: Build the app without signing
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project ClaudeVision.xcodeproj \
+            -scheme ClaudeVision \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package into an .ipa
+        run: |
+          APP=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' | head -1)
+          echo "Built: $APP"
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry ClaudeVision-unsigned.ipa Payload
+          ls -lh ClaudeVision-unsigned.ipa
+
+      - name: Upload the .ipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: ClaudeVision-unsigned-ipa
+          path: ClaudeVision/ios/ClaudeVision-unsigned.ipa
+          retention-days: 14
